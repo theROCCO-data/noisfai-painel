@@ -127,13 +127,19 @@ export type MidiaDecodificada = { base64: string; mimetype: string };
  * melhor esforço, não uma garantia (mesma limitação que o WhatsApp Web tem
  * pra mídia antiga).
  */
-export async function getBase64FromMediaMessage(key: {
-  id: string;
-  remoteJid: string;
-  fromMe: boolean;
-}): Promise<MidiaDecodificada> {
+export async function getBase64FromMediaMessage(
+  key: {
+    id: string;
+    remoteJid: string;
+    fromMe: boolean;
+  },
+  // áudio do WhatsApp vem em OGG/Opus, que o Safari não toca: com isso a
+  // Evolution devolve MP4 (maior e um pouco mais lento, por isso é opcional)
+  opcoes: { convertToMp4?: boolean } = {}
+): Promise<MidiaDecodificada> {
   const data = await chamarEvolution<{ base64: string; mimetype: string }>("/chat/getBase64FromMediaMessage", {
     message: { key },
+    ...(opcoes.convertToMp4 ? { convertToMp4: true } : {}),
   });
   return { base64: data.base64, mimetype: data.mimetype };
 }

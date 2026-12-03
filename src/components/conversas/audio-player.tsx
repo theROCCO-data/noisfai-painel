@@ -23,11 +23,16 @@ export function AudioPlayer({ url }: { url: string }) {
   // barras genéricas em vez de quebrar o player.
   useEffect(() => {
     let cancelado = false;
+    // Safari não toca o OGG/Opus do WhatsApp: nele, pede a versão MP4 ao proxy.
+    const el = audioRef.current;
+    const semOgg = !!el && el.canPlayType('audio/ogg; codecs="opus"') === "";
+    const src = semOgg && url.startsWith("/api/evolution/midia") ? `${url}&mp4=1` : url;
+    if (el && el.getAttribute("src") !== src) el.src = src;
     async function gerarWaveform() {
       try {
         const AudioContextCtor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioContextCtor();
-        const res = await fetch(url);
+        const res = await fetch(src);
         const arrayBuffer = await res.arrayBuffer();
         const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
         const canal = audioBuffer.getChannelData(0);
@@ -56,7 +61,7 @@ export function AudioPlayer({ url }: { url: string }) {
     const el = audioRef.current;
     if (!el) return;
     if (tocando) el.pause();
-    else el.play();
+    else el.play().catch(() => setTocando(false));
   }
 
   const progresso = duracao > 0 ? tempoAtual / duracao : 0;
@@ -66,7 +71,6 @@ export function AudioPlayer({ url }: { url: string }) {
     <div className="flex w-[260px] items-center gap-2.5">
       <audio
         ref={audioRef}
-        src={url}
         preload="metadata"
         onPlay={() => setTocando(true)}
         onPause={() => setTocando(false)}

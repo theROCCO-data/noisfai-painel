@@ -18,11 +18,14 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { base64, mimetype } = await getBase64FromMediaMessage({
-      id,
-      remoteJid,
-      fromMe: fromMe === "true",
-    });
+    const { base64, mimetype } = await getBase64FromMediaMessage(
+      {
+        id,
+        remoteJid,
+        fromMe: fromMe === "true",
+      },
+      { convertToMp4: params.get("mp4") === "1" }
+    );
     const bytes = Buffer.from(base64, "base64");
     return new NextResponse(bytes, {
       headers: {
