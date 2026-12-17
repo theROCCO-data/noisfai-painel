@@ -79,12 +79,15 @@ export async function getFotosPerfilEmLote(telefones: string[]): Promise<Map<str
   return resultado;
 }
 
-// Conversas carregadas na lista: as mais recentes (~5 semanas em dez/2026).
-// As mais antigas continuam abrindo pela busca, que procura em todo o histórico.
-const LIMITE_CONVERSAS_NA_LISTA = 1000;
+// Conversas carregadas na lista: as mais recentes (500 ≈ desde meados de out/2026,
+// ~0,5 s na função do banco; o tempo cresce com o limite). As mais antigas
+// continuam abrindo pela busca, que procura em todo o histórico.
+const LIMITE_CONVERSAS_NA_LISTA = 500;
+// no caminho de reserva pela Evolution, cada pessoa pode vir em 2 chats (telefone + LID)
+const LIMITE_CHATS_EVOLUTION = 1000;
 
 async function getGruposDeChatsPorTelefone(): Promise<Map<string, EvolutionChat[]>> {
-  const chats = await findChats({ limite: LIMITE_CONVERSAS_NA_LISTA });
+  const chats = await findChats({ limite: LIMITE_CHATS_EVOLUTION });
   const individuais = chats.filter((c) => !ehGrupo(c.remoteJid));
   return agruparChatsPorTelefone(individuais);
 }
