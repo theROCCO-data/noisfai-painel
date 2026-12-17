@@ -3,6 +3,7 @@ import { findChats, findMessages, findContacts, findContatoPorRemoteJid, fetchPr
 import { agruparChatsPorTelefone, ehGrupo, extrairTextoOuMidia, inferirOrigem, telefoneParaRemoteJid, urlProxyMidiaPorChave } from "@/lib/evolution/mapper";
 import { buscarNomesPorTelefones } from "@/lib/data/clientes";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { emLotes } from "@/lib/supabase/em-lotes";
 import { getUltimasLeituras, LANCAMENTO_NAO_LIDAS } from "@/lib/data/leitura";
 import { registrarLidsConhecidos, getLidsConhecidos } from "@/lib/data/whatsapp-lids";
 
@@ -103,6 +104,10 @@ export type ConversaResumo = {
    * quem decide o valor exato do contador é `contarNaoLidas`, chamado à
    * parte só pras conversas visíveis (ver `ConversasLayout`). */
   naoLida: boolean;
+  /** contagem exata de não lidas, quando a lista veio do banco (função
+   * `lista_conversas`). Ausente no caminho antigo pela Evolution, em que o
+   * layout calcula com `contarNaoLidas`. */
+  contagemNaoLidas?: number;
 };
 
 function rotuloDeMidia(mediaType: "image" | "audio" | "video" | "document" | null): string | null {
@@ -113,11 +118,71 @@ function rotuloDeMidia(mediaType: "image" | "audio" | "video" | "document" | nul
   return null;
 }
 
+type LinhaListaConversas = {
+  phone: string;
+  remote_jids: string[] | null;
+  ultima_texto: string | null;
+  ultima_media_type: "image" | "audio" | "video" | "document" | null;
+  ultima_from_me: boolean;
+  ultima_em: string;
+  nao_lidas: number;
+};
+
 /**
- * Lista de conversas — lê direto da Evolution API (`findChats`), não mais
- * do Supabase. Elimina a dependência de o n8n replicar cada conversa/
- * mensagem manualmente em `chats`/`chat_messages` (fonte de bugs recorrentes:
- * ver histórico de correções de conversation_id nulo, mensagens perdidas).
+ * Lista de conversas a partir do histórico gravado no banco (função
+ * `lista_conversas`, migração 032): uma consulta só, em vez de pedir todas as
+ * conversas à Evolution a cada refresh (achado 17/12/2026: 4 MB, 1–3 s,
+ * estourando o tempo e derrubando a tela). O n8n grava cada mensagem em
+ * `chat_messages` e a rotina de recuperação cobre o que escapar; a Evolution
+ * fica só pro nome do contato (pushName), que é barato.
+ */
+async function getConversasDoBanco(): Promise<ConversaResumo[]> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase.rpc("lista_conversas", { p_limite: LIMITE_CONVERSAS_NA_LISTA });
+  if (error) throw new Error(`lista_conversas: ${error.message}`);
+  const linhas = (data ?? []) as LinhaListaConversas[];
+  const telefones = linhas.map((l) => l.phone);
+
+  const [nomesPorTelefone, contatos, fotosEmCache] = await Promise.all([
+    buscarNomesPorTelefones(telefones),
+    findContacts().catch(() => []),
+    emLotes(telefones, (lote) => supabase.from("whatsapp_perfis").select("telefone, foto_url").in("telefone", lote)).catch(() => []),
+  ]);
+  const pushNamePorRemoteJid = new Map(contatos.map((c) => [c.remoteJid, c.pushName?.trim() || null]));
+  const fotoPorTelefone = new Map(fotosEmCache.map((f) => [f.telefone as string, (f.foto_url as string | null) ?? null]));
+
+  return linhas.map((l) => {
+    const remoteJids = l.remote_jids?.length ? l.remote_jids : [telefoneParaRemoteJid(l.phone)];
+    const nomePush = remoteJids.map((jid) => pushNamePorRemoteJid.get(jid)).find((n) => !!n) ?? null;
+    const deCliente = !l.ultima_from_me;
+    return {
+      phone: l.phone,
+      nomeCliente: nomesPorTelefone.get(l.phone) ?? nomePush,
+      ultimaMensagem: l.ultima_texto ?? rotuloDeMidia(l.ultima_media_type) ?? "",
+      ultimaAtualizacao: new Date(l.ultima_em).toISOString(),
+      fotoUrl: fotoPorTelefone.get(l.phone) ?? null,
+      remoteJids,
+      naoLida: deCliente && l.nao_lidas > 0,
+      contagemNaoLidas: l.nao_lidas,
+    };
+  });
+}
+
+/**
+ * Lista de conversas: lê do banco (`getConversasDoBanco`). Se a função do
+ * banco falhar ou ainda não existir, cai no caminho antigo pela Evolution.
+ */
+export async function getConversas(): Promise<ConversaResumo[]> {
+  try {
+    return await getConversasDoBanco();
+  } catch (e) {
+    console.error("[conversas] lista pelo banco falhou, usando a Evolution:", (e as Error).message);
+    return getConversasDaEvolution();
+  }
+}
+
+/**
+ * Caminho antigo (reserva): lista direto da Evolution API (`findChats`).
  *
  * O WhatsApp endereça parte dos contatos por um ID de privacidade ("LID")
  * em vez do telefone — a mesma pessoa pode aparecer em DUAS entradas
@@ -125,7 +190,7 @@ function rotuloDeMidia(mediaType: "image" | "audio" | "video" | "document" | nul
  * aqui por telefone real antes de montar a lista, senão a mesma conversa
  * apareceria duplicada.
  */
-export async function getConversas(): Promise<ConversaResumo[]> {
+async function getConversasDaEvolution(): Promise<ConversaResumo[]> {
   const grupos = await getGruposDeChatsPorTelefone();
   const telefones = [...grupos.keys()];
 

@@ -65,7 +65,11 @@ async function ListaConversasServer() {
   // uma consulta ao Supabase (barata), diferente do status humano/IA que
   // bate no n8n por telefone. Contagem exata de não lidas, por outro lado,
   // exige 1 chamada à Evolution por conversa -- só vale a pena pro topo.
-  const naoLidasRecentes = conversas.slice(0, LIMITE_STATUS_NA_LISTA).filter((c) => c.naoLida);
+  // quando a lista vem do banco a contagem já chega pronta (contagemNaoLidas);
+  // só no caminho de reserva pela Evolution é preciso contar aqui.
+  const naoLidasRecentes = conversas
+    .slice(0, LIMITE_STATUS_NA_LISTA)
+    .filter((c) => c.naoLida && c.contagemNaoLidas === undefined);
   // só busca foto de quem a Evolution não já mandou de graça no findChats
   // (~92% dos casos, ver getFotosPerfilEmLote) -- e só entre os recentes,
   // mesmo recorte do status humano/IA, por ser 1 chamada à Evolution por número.
@@ -95,7 +99,7 @@ async function ListaConversasServer() {
       ...c,
       fotoUrl: c.fotoUrl ?? fotosPorTelefone.get(c.phone) ?? null,
       status: statusPorTelefone.get(c.phone) ?? "ia",
-      contagemNaoLidas: contagemPorTelefone.get(c.phone),
+      contagemNaoLidas: c.contagemNaoLidas ?? contagemPorTelefone.get(c.phone),
       confirmacaoGerenteTipo: confirmacoesPorTelefone.get(c.phone)?.tipo ?? null,
       interesseJantarHarmonizado: !!jh,
       jantarHarmonizadoConfirmado: jh?.confirmado ?? false,
