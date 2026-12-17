@@ -78,8 +78,12 @@ export async function getFotosPerfilEmLote(telefones: string[]): Promise<Map<str
   return resultado;
 }
 
+// Conversas carregadas na lista: as mais recentes (~5 semanas em dez/2026).
+// As mais antigas continuam abrindo pela busca, que procura em todo o histórico.
+const LIMITE_CONVERSAS_NA_LISTA = 1000;
+
 async function getGruposDeChatsPorTelefone(): Promise<Map<string, EvolutionChat[]>> {
-  const chats = await findChats();
+  const chats = await findChats({ limite: LIMITE_CONVERSAS_NA_LISTA });
   const individuais = chats.filter((c) => !ehGrupo(c.remoteJid));
   return agruparChatsPorTelefone(individuais);
 }

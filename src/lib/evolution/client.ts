@@ -67,8 +67,16 @@ async function chamarEvolution<T>(caminho: string, body: unknown): Promise<T> {
  * o risco de ficar presa em cache velho é bem pior do que perder ~700ms-1s
  * de performance por request.
  */
-export async function findChats(): Promise<EvolutionChat[]> {
-  return chamarEvolution<EvolutionChat[]>("/chat/findChats", {});
+export async function findChats(opcoes: { limite?: number } = {}): Promise<EvolutionChat[]> {
+  // `take` devolve as conversas mais recentes primeiro (conferido 17/12/2026);
+  // sem ele vêm todas (~2400, 4 MB), lento o bastante pra estourar o timeout.
+  const body = opcoes.limite ? { where: {}, take: opcoes.limite } : {};
+  try {
+    return await chamarEvolution<EvolutionChat[]>("/chat/findChats", body);
+  } catch {
+    // uma segunda tentativa antes de derrubar a tela por uma lentidão passageira
+    return chamarEvolution<EvolutionChat[]>("/chat/findChats", body);
+  }
 }
 
 export type EvolutionContact = { remoteJid: string; pushName: string | null };

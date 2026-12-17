@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { emLotes } from "@/lib/supabase/em-lotes";
 
 /**
  * "Não lida" é rastreada aqui no Painel, não na Evolution — a Evolution
@@ -17,9 +18,11 @@ export const LANCAMENTO_NAO_LIDAS = new Date("2026-09-16T00:00:00Z");
 export async function getUltimasLeituras(telefones: string[]): Promise<Map<string, Date>> {
   if (telefones.length === 0) return new Map();
   const supabase = createAdminClient();
-  const { data } = await supabase.from("conversas_leitura").select("telefone, lida_em").in("telefone", telefones);
+  const data = await emLotes(telefones, (lote) =>
+    supabase.from("conversas_leitura").select("telefone, lida_em").in("telefone", lote)
+  ).catch(() => []);
   const mapa = new Map<string, Date>();
-  for (const row of data ?? []) mapa.set(row.telefone, new Date(row.lida_em));
+  for (const row of data) mapa.set(row.telefone, new Date(row.lida_em));
   return mapa;
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { emLotes } from "@/lib/supabase/em-lotes";
 import type { TipoConfirmacaoGerente } from "@/lib/confirmacoes-gerente-shared";
 
 export type { TipoConfirmacaoGerente } from "@/lib/confirmacoes-gerente-shared";
@@ -24,12 +25,15 @@ export type ConfirmacaoGerente = {
 export async function getConfirmacoesPendentesEmLote(telefones: string[]): Promise<Map<string, ConfirmacaoGerente>> {
   if (telefones.length === 0) return new Map();
   const supabase = createAdminClient();
-  const { data } = await supabase
-    .from("confirmacoes_gerente")
-    .select("id, telefone, tipo, detalhe, criado_em")
-    .in("telefone", telefones)
-    .eq("status", "pendente")
-    .order("criado_em", { ascending: false });
+  const data = (
+    await emLotes(telefones, (lote) =>
+      supabase
+        .from("confirmacoes_gerente")
+        .select("id, telefone, tipo, detalhe, criado_em")
+        .in("telefone", lote)
+        .eq("status", "pendente")
+    ).catch(() => [])
+  ).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
 
   const mapa = new Map<string, ConfirmacaoGerente>();
   for (const row of data ?? []) {

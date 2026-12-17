@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { emLotes } from "@/lib/supabase/em-lotes";
 
 export type EtapaCardapioJH = {
   titulo: string;
@@ -136,19 +137,21 @@ export async function getInteresseJantarHarmonizadoEmLote(
   if (telefones.length === 0) return new Map();
   const supabase = createAdminClient();
 
-  const [interessesRes, reservasRes] = await Promise.all([
-    supabase.from("jantar_harmonizado_interesse").select("telefone").in("telefone", telefones),
-    supabase
-      .from("reservas")
-      .select("telefone, status, status_pagamento, data")
-      .ilike("objetivo", "%harmonizado%")
-      .in("telefone", telefones),
+  const [interesses, reservasJH] = await Promise.all([
+    emLotes(telefones, (lote) => supabase.from("jantar_harmonizado_interesse").select("telefone").in("telefone", lote)).catch(() => []),
+    emLotes(telefones, (lote) =>
+      supabase
+        .from("reservas")
+        .select("telefone, status, status_pagamento, data")
+        .ilike("objetivo", "%harmonizado%")
+        .in("telefone", lote)
+    ).catch(() => []),
   ]);
 
   const hoje = hojeISO();
-  const interessados = new Set<string>((interessesRes.data ?? []).map((r) => r.telefone as string));
+  const interessados = new Set<string>(interesses.map((r) => r.telefone as string));
   const confirmados = new Set<string>();
-  for (const r of reservasRes.data ?? []) {
+  for (const r of reservasJH) {
     const tel = r.telefone as string | null;
     if (!tel) continue;
     interessados.add(tel); // ter reserva de JH já conta como interesse
